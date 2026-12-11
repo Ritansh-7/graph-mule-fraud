@@ -1,0 +1,18 @@
+# Default application settings overlay (env vars take precedence via .env)
+app:
+  name: fraud-platform
+  environment: development
+
+paths:
+  data_dir: data
+  artifact_dir: artifacts
+  report_dir: reports
+
+risk:
+  review_threshold: 0.5
+  hold_threshold: 0.8
+  categories: [LOW, MEDIUM, HIGH]
+  decisions: [ALLOW, REVIEW, SIMULATED_HOLD]
+
+reproducibility:
+  random_seed: 42

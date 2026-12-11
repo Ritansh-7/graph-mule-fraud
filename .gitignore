@@ -1,0 +1,40 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+
+# Data & artifacts (never commit datasets/models)
+data/raw/
+data/interim/
+data/processed/
+data/synthetic/
+artifacts/
+reports/
+mlruns/
+*.parquet
+*.pt
+*.pth
+*.joblib
+*.pkl
+*.onnx
+
+# Secrets — NEVER commit
+.env
+.env.*
+!.env.example
+*.pem
+kaggle.json
+.aws/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# Logs
+*.log
