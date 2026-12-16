@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 import yaml
-from pydantic import Field
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
@@ -37,9 +37,23 @@ class Settings(BaseSettings):
 
     risk_review_threshold: float = 0.5
     risk_hold_threshold: float = 0.8
+    risk_graph_weight: float = 0.35
+    model_path: Path | None = None
+    model_threshold: float | None = None
+
+    gmail_client_id: str | None = None
+    gmail_client_secret: SecretStr | None = None
+    gmail_refresh_token: SecretStr | None = None
+    gmail_sender: str | None = None
+    alert_email_to: str = "ritanshshrivastava6@gmail.com"
 
     aws_region: str = "us-east-1"
     aws_profile: str | None = None
+
+    neo4j_uri: str = "bolt://localhost:7687"
+    neo4j_user: str = "neo4j"
+    neo4j_password: SecretStr = SecretStr("change-me")
+    neo4j_database: str = "fraud"
 
     random_seed: int = 42
 
@@ -57,4 +71,39 @@ def load_yaml_config(path: str | Path) -> dict[str, Any]:
 
 @lru_cache
 def get_settings() -> Settings:
-    return Settings()
+    """Load YAML defaults, then let FRAUD_* environment values take precedence."""
+    import os
+
+    config = load_yaml_config("configs/application/default.yaml")
+    paths = config.get("paths", {})
+    risk = config.get("risk", {})
+    seed = config.get("reproducibility", {}).get("random_seed", 42)
+
+    def configured_path(value: str | Path | None, default: Path) -> Path:
+        if value is None:
+            return default
+        path = Path(value)
+        return path if path.is_absolute() else PROJECT_ROOT / path
+
+    defaults = {
+        "data_dir": configured_path(
+            os.getenv("FRAUD_DATA_DIR", paths.get("data_dir")), PROJECT_ROOT / "data"
+        ),
+        "artifact_dir": configured_path(
+            os.getenv("FRAUD_ARTIFACT_DIR", paths.get("artifact_dir")), PROJECT_ROOT / "artifacts"
+        ),
+        "report_dir": configured_path(
+            os.getenv("FRAUD_REPORT_DIR", paths.get("report_dir")), PROJECT_ROOT / "reports"
+        ),
+        "risk_review_threshold": float(
+            os.getenv("FRAUD_RISK_REVIEW_THRESHOLD", risk.get("review_threshold", 0.5))
+        ),
+        "risk_hold_threshold": float(
+            os.getenv("FRAUD_RISK_HOLD_THRESHOLD", risk.get("hold_threshold", 0.8))
+        ),
+        "risk_graph_weight": float(
+            os.getenv("FRAUD_RISK_GRAPH_WEIGHT", risk.get("graph_weight", 0.35))
+        ),
+        "random_seed": int(os.getenv("FRAUD_RANDOM_SEED", seed)),
+    }
+    return Settings(**defaults)

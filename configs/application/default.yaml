@@ -11,6 +11,7 @@ paths:
 risk:
   review_threshold: 0.5
   hold_threshold: 0.8
+  graph_weight: 0.35
   categories: [LOW, MEDIUM, HIGH]
   decisions: [ALLOW, REVIEW, SIMULATED_HOLD]
 

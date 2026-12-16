@@ -1,0 +1,15 @@
+{
+  "id": null,
+  "uid": "fraud-platform-local",
+  "title": "Fraud Platform Local Monitoring",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "15s",
+  "time": {"from": "now-1h", "to": "now"},
+  "panels": [
+    {"id": 1, "type": "timeseries", "title": "Prediction requests/sec", "gridPos": {"h": 8, "w": 12, "x": 0, "y": 0}, "datasource": {"type": "prometheus", "uid": "prometheus"}, "targets": [{"expr": "sum(rate(fraud_prediction_requests_total[5m]))", "legendFormat": "predictions/s"}]},
+    {"id": 2, "type": "timeseries", "title": "API p95 request latency", "gridPos": {"h": 8, "w": 12, "x": 12, "y": 0}, "datasource": {"type": "prometheus", "uid": "prometheus"}, "targets": [{"expr": "histogram_quantile(0.95, sum(rate(fraud_prediction_latency_seconds_bucket[5m])) by (le))", "legendFormat": "p95 seconds"}]},
+    {"id": 3, "type": "stat", "title": "Alerts created", "gridPos": {"h": 6, "w": 6, "x": 0, "y": 8}, "datasource": {"type": "prometheus", "uid": "prometheus"}, "targets": [{"expr": "fraud_alerts_created_total", "legendFormat": "alerts"}]},
+    {"id": 4, "type": "timeseries", "title": "Score decisions/sec", "gridPos": {"h": 8, "w": 18, "x": 6, "y": 8}, "datasource": {"type": "prometheus", "uid": "prometheus"}, "targets": [{"expr": "sum by (decision) (rate(fraud_score_requests_total[5m]))", "legendFormat": "{{decision}}"}]}
+  ]
+}

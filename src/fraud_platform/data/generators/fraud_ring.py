@@ -90,8 +90,13 @@ def generate(cfg: RingGenConfig | None = None) -> GeneratedData:
                 "tx_type": tx_type,
                 "source_account": src,
                 "dest_account": dst,
-                "attributes": {"device": device} if device else {},
+                "attributes": {
+                    **({"device": device} if device else {}),
+                    "entity_role_source": role_src,
+                    "entity_role_destination": role_dst,
+                },
                 "label_fraud": fraud,
+                "is_fraud_transaction": fraud,
                 "label_mule": None,  # account-level, filled in accounts table
                 "fraud_ring_id": ring,
                 "entity_role": None,
@@ -120,15 +125,16 @@ def generate(cfg: RingGenConfig | None = None) -> GeneratedData:
 
     # ---- background legitimate activity ----
     customers = [_account_id("C", i) for i in range(cfg.n_background_accounts)]
+    customer_birth = {customer: int(rng.integers(0, cfg.step_max)) for customer in customers}
     for c in customers:
         register_account(c, "customer", None, "background", False)
     scenario_counts = {"background": 0}
     for _ in range(cfg.n_background_tx):
         src, dst = rng.choice(customers + merchants, size=2, replace=False)
-        step = int(rng.integers(0, cfg.step_max))
+        earliest = max(customer_birth.get(str(src), 0), customer_birth.get(str(dst), 0))
+        step = int(rng.integers(earliest, cfg.step_max))
         amount = float(rng.lognormal(mean=5.0, sigma=1.0))
-        add_tx(src, dst, amount, step, scenario="background",
-               device=str(rng.choice(devices)))
+        add_tx(src, dst, amount, step, scenario="background", device=str(rng.choice(devices)))
         scenario_counts["background"] += 1
 
     # ---- fraud rings ----
@@ -141,7 +147,8 @@ def generate(cfg: RingGenConfig | None = None) -> GeneratedData:
         initiators = [_account_id(f"R{ring_idx}I", i) for i in range(max(2, size // 2))]
         destinations = [_account_id(f"R{ring_idx}D", i) for i in range(max(2, size // 2))]
         shared_dev = str(rng.choice(devices))
-        base_step = int(rng.integers(0, cfg.step_max // 2))
+        # Spread rings over the observation horizon for chronological holdouts.
+        base_step = int(ring_idx * cfg.step_max / max(cfg.n_rings - 1, 1))
 
         for a in initiators:
             register_account(a, "fraud_initiator", ring_id, scenario, False)
@@ -155,73 +162,147 @@ def generate(cfg: RingGenConfig | None = None) -> GeneratedData:
             for m in mules:
                 for _ in range(cfg.tx_per_scenario // size + 1):
                     src = str(rng.choice(customers + initiators))
-                    add_tx(src, m, float(rng.lognormal(6.5, 0.6)),
-                           base_step + int(rng.integers(0, 48)),
-                           fraud=rng.random() < 0.5, mule_dst=True, ring=ring_id,
-                           role_src="customer", role_dst="mule", scenario=scenario,
-                           device=shared_dev if rng.random() < 0.7 else None)
+                    add_tx(
+                        src,
+                        m,
+                        float(rng.lognormal(6.5, 0.6)),
+                        base_step + int(rng.integers(0, 48)),
+                        fraud=rng.random() < 0.5,
+                        mule_dst=True,
+                        ring=ring_id,
+                        role_src="customer",
+                        role_dst="mule",
+                        scenario=scenario,
+                        device=shared_dev if rng.random() < 0.7 else None,
+                    )
         elif scenario == "fan_out":
             # each mule redistributes to many accounts
             for m in mules:
                 for _ in range(cfg.tx_per_scenario // size + 1):
                     dst = str(rng.choice(customers + destinations))
-                    add_tx(m, dst, float(rng.lognormal(6.0, 0.7)),
-                           base_step + int(rng.integers(0, 48)),
-                           fraud=True, mule_src=True, ring=ring_id,
-                           role_src="mule", role_dst="customer", scenario=scenario,
-                           device=shared_dev if rng.random() < 0.7 else None)
+                    add_tx(
+                        m,
+                        dst,
+                        float(rng.lognormal(6.0, 0.7)),
+                        base_step + int(rng.integers(0, 48)),
+                        fraud=True,
+                        mule_src=True,
+                        ring=ring_id,
+                        role_src="mule",
+                        role_dst="customer",
+                        scenario=scenario,
+                        device=shared_dev if rng.random() < 0.7 else None,
+                    )
         elif scenario == "shared_device":
             # mule cluster sharing one device, moderate transfers
             for i, m in enumerate(mules):
                 peer = mules[(i + 1) % len(mules)]
-                add_tx(m, peer, float(rng.lognormal(5.5, 0.5)),
-                       base_step + int(rng.integers(0, 72)),
-                       fraud=rng.random() < 0.6, mule_src=True, mule_dst=True,
-                       ring=ring_id, role_src="mule", role_dst="mule",
-                       scenario=scenario, device=shared_dev)
+                add_tx(
+                    m,
+                    peer,
+                    float(rng.lognormal(5.5, 0.5)),
+                    base_step + int(rng.integers(0, 72)),
+                    fraud=rng.random() < 0.6,
+                    mule_src=True,
+                    mule_dst=True,
+                    ring=ring_id,
+                    role_src="mule",
+                    role_dst="mule",
+                    scenario=scenario,
+                    device=shared_dev,
+                )
                 for _ in range(2):
                     src = str(rng.choice(initiators))
-                    add_tx(src, m, float(rng.lognormal(6.0, 0.5)),
-                           base_step + int(rng.integers(0, 72)),
-                           fraud=True, ring=ring_id, role_src="fraud_initiator",
-                           role_dst="mule", scenario=scenario, device=shared_dev)
+                    add_tx(
+                        src,
+                        m,
+                        float(rng.lognormal(6.0, 0.5)),
+                        base_step + int(rng.integers(0, 72)),
+                        fraud=True,
+                        ring=ring_id,
+                        role_src="fraud_initiator",
+                        role_dst="mule",
+                        scenario=scenario,
+                        device=shared_dev,
+                    )
         elif scenario == "chain":
             # multi-hop: initiator → mule1 → mule2 → destination
             for i in range(len(mules) - 1):
                 a, b = mules[i], mules[i + 1]
                 for _ in range(3):
-                    add_tx(a, b, float(rng.lognormal(6.2, 0.5)),
-                           base_step + i * 6 + int(rng.integers(0, 6)),
-                           fraud=True, mule_src=True, mule_dst=True, ring=ring_id,
-                           role_src="mule", role_dst="mule", scenario=scenario,
-                           device=shared_dev if rng.random() < 0.5 else None)
+                    add_tx(
+                        a,
+                        b,
+                        float(rng.lognormal(6.2, 0.5)),
+                        base_step + i * 6 + int(rng.integers(0, 6)),
+                        fraud=True,
+                        mule_src=True,
+                        mule_dst=True,
+                        ring=ring_id,
+                        role_src="mule",
+                        role_dst="mule",
+                        scenario=scenario,
+                        device=shared_dev if rng.random() < 0.5 else None,
+                    )
             for a in initiators[:2]:
-                add_tx(a, mules[0], float(rng.lognormal(6.5, 0.4)), base_step,
-                       fraud=True, ring=ring_id, role_src="fraud_initiator",
-                       role_dst="mule", scenario=scenario, device=shared_dev)
+                add_tx(
+                    a,
+                    mules[0],
+                    float(rng.lognormal(6.5, 0.4)),
+                    base_step,
+                    fraud=True,
+                    ring=ring_id,
+                    role_src="fraud_initiator",
+                    role_dst="mule",
+                    scenario=scenario,
+                    device=shared_dev,
+                )
             for d in destinations[:2]:
-                add_tx(mules[-1], d, float(rng.lognormal(6.3, 0.4)),
-                       base_step + (len(mules) - 1) * 6 + 3,
-                       fraud=True, mule_src=True, ring=ring_id, role_src="mule",
-                       role_dst="destination", scenario=scenario, device=shared_dev)
+                add_tx(
+                    mules[-1],
+                    d,
+                    float(rng.lognormal(6.3, 0.4)),
+                    base_step + (len(mules) - 1) * 6 + 3,
+                    fraud=True,
+                    mule_src=True,
+                    ring=ring_id,
+                    role_src="mule",
+                    role_dst="destination",
+                    scenario=scenario,
+                    device=shared_dev,
+                )
         elif scenario == "community":
             # dense internal ring + external feeds
             all_ring = initiators + mules + destinations
             for _ in range(cfg.tx_per_scenario // 2):
                 a, b = rng.choice(all_ring, size=2, replace=False)
-                add_tx(a, b, float(rng.lognormal(5.8, 0.6)),
-                       base_step + int(rng.integers(0, 96)),
-                       fraud=rng.random() < 0.5, ring=ring_id,
-                       role_src="ring_member", role_dst="ring_member",
-                       scenario=scenario, device=shared_dev if rng.random() < 0.6 else None)
+                add_tx(
+                    a,
+                    b,
+                    float(rng.lognormal(5.8, 0.6)),
+                    base_step + int(rng.integers(0, 96)),
+                    fraud=rng.random() < 0.5,
+                    ring=ring_id,
+                    role_src="ring_member",
+                    role_dst="ring_member",
+                    scenario=scenario,
+                    device=shared_dev if rng.random() < 0.6 else None,
+                )
             for a in initiators:
                 for _ in range(2):
                     src = str(rng.choice(customers))
-                    add_tx(src, a, float(rng.lognormal(6.0, 0.5)),
-                           base_step + int(rng.integers(0, 96)),
-                           fraud=rng.random() < 0.4, ring=ring_id,
-                           role_src="customer", role_dst="fraud_initiator",
-                           scenario=scenario, device=shared_dev)
+                    add_tx(
+                        src,
+                        a,
+                        float(rng.lognormal(6.0, 0.5)),
+                        base_step + int(rng.integers(0, 96)),
+                        fraud=rng.random() < 0.4,
+                        ring=ring_id,
+                        role_src="customer",
+                        role_dst="fraud_initiator",
+                        scenario=scenario,
+                        device=shared_dev,
+                    )
 
         scenario_counts[scenario] = scenario_counts.get(scenario, 0) + 1
 
@@ -233,15 +314,22 @@ def generate(cfg: RingGenConfig | None = None) -> GeneratedData:
             register_account(m, "customer", None, "lookalike", False)
         for _ in range(40):
             a, b = rng.choice(members, size=2, replace=False)
-            add_tx(a, b, float(rng.lognormal(5.5, 0.5)),
-                   int(rng.integers(0, cfg.step_max)), fraud=False,
-                   scenario="lookalike", device=gdev)
+            add_tx(
+                a,
+                b,
+                float(rng.lognormal(5.5, 0.5)),
+                int(rng.integers(0, cfg.step_max)),
+                fraud=False,
+                scenario="lookalike",
+                device=gdev,
+            )
         scenario_counts["lookalike"] = scenario_counts.get("lookalike", 0) + 1
 
     transactions = pd.DataFrame(tx_rows)
     accounts = pd.DataFrame(acct_rows).drop_duplicates("account_id")
-    return GeneratedData(transactions=transactions, accounts=accounts,
-                         scenario_counts=scenario_counts)
+    return GeneratedData(
+        transactions=transactions, accounts=accounts, scenario_counts=scenario_counts
+    )
 
 
 def save(data: GeneratedData, out_dir: str) -> tuple[str, str]:

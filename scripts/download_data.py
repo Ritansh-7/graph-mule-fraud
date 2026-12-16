@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+import zipfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
@@ -44,6 +45,14 @@ def download(dataset: str, raw_root: Path) -> Manifest:
     if dataset == "ieee-cis":
         # competition datasets use a different endpoint
         api.competition_download_files("ieee-fraud-detection", path=str(out_dir), force=False)
+        for archive in out_dir.glob("*.zip"):
+            with zipfile.ZipFile(archive) as zipped:
+                root = out_dir.resolve()
+                for member in zipped.infolist():
+                    target = (out_dir / member.filename).resolve()
+                    if target != root and root not in target.parents:
+                        raise ValueError(f"Unsafe path in competition archive: {member.filename}")
+                zipped.extractall(out_dir)
     else:
         api.dataset_download_files(slug, path=str(out_dir), unzip=True, force=False)
 
@@ -59,7 +68,12 @@ def download(dataset: str, raw_root: Path) -> Manifest:
                     bytes=f.stat().st_size,
                 )
             )
-            log.info("  %s (%d bytes, sha256 %.12s…)", f.name, f.stat().st_size, manifest.records[-1].sha256)
+            log.info(
+                "  %s (%d bytes, sha256 %.12s…)",
+                f.name,
+                f.stat().st_size,
+                manifest.records[-1].sha256,
+            )
     manifest_path = out_dir / "manifest.json"
     manifest.save(manifest_path)
     log.info("Manifest written to %s", manifest_path)
@@ -81,8 +95,10 @@ def main() -> None:
         except Exception as exc:  # noqa: BLE001 - report and continue other datasets
             log.error("Failed to download %s: %s", ds, exc)
             if ds == "ieee-cis":
-                log.error("IEEE-CIS requires accepting competition rules at "
-                          "https://www.kaggle.com/competitions/ieee-fraud-detection while logged in.")
+                log.error(
+                    "IEEE-CIS requires accepting competition rules at "
+                    "https://www.kaggle.com/competitions/ieee-fraud-detection while logged in."
+                )
 
 
 if __name__ == "__main__":

@@ -1,16 +1,22 @@
-# Risk Register & Technical Risks
+# Risk Register
 
-| # | Risk | Impact | Mitigation |
-|---|---|---|---|
-| 1 | Kaggle credentials missing / IEEE-CIS terms not accepted | M2 blocked for remote datasets | Manual drop-in to `data/raw/` supported; PaySim+synthetic suffice for M3–M8 core |
-| 2 | Python 3.13 vs torch/PyG wheel compatibility | M7 install failures | Python 3.12 venv via `uv`; CPU wheels pinned at install time |
-| 3 | No Docker / Docker Desktop | M9 Postgres, M13 compose blocked | SQLAlchemy + SQLite dev fallback; document Docker path for user to enable |
-| 4 | PaySim 6.36M rows × graph algorithms | Memory/time | Chunked ingestion; centrality on sampled snapshots; degree/volume via polars-style aggregations |
-| 5 | IEEE-CIS high-cardinality attributes | Exploded graph | Cardinality thresholds (min_support / max_fraction); field-namespaced keys |
-| 6 | Extreme imbalance (~0.13% PaySim fraud) | Misleading accuracy | PR-AUC primary; class weights; Precision@K; threshold on validation only |
-| 7 | Temporal leakage via graph features | Invalid results | Snapshot cutoffs enforced in schema; tests assert `event_time < cutoff` |
-| 8 | Proxy-label overclaiming (PaySim "mule" labels) | Wrong conclusions | Explicit `proxy` naming; mule/ring metrics only on synthetic ground truth |
-| 9 | AWS cost runaway | Bill shock | No `terraform apply`/boto3 resource creation without explicit approval; cost estimates documented first |
-| 10 | Windows path/shell quirks | Script failures | `pathlib` everywhere; Git Bash compatible commands; `.venv` activation documented |
-| 11 | MLflow/Streamlit heavy deps slow installs | Session time | Deps added per-milestone, not upfront |
-| 12 | PyG neighbor sampling API churn across versions | M7 breakage | Pin verified versions; record in `docs/decisions/` |
+| Risk | Impact | Mitigation and current state |
+|---|---|---|
+| IEEE-CIS/ULB files unavailable | Their ingestion/training cannot be evidenced | Adapters, checks, and separate experiment paths exist; IEEE-CIS terms and ULB download are external prerequisites |
+| Extreme class imbalance | ROC-AUC/accuracy can look good while fraud capture is poor | PR-AUC and Precision@K are reported; current PaySim validation has only seven positive examples |
+| PaySim account target is a proxy | Mule claims would be unsupported | Future fraud-involved accounts are explicitly named proxy labels; no true mule labels exist in PaySim |
+| Synthetic-to-real gap | Synthetic metrics may overstate real-world ability | Synthetic results are labeled; graph ring recovery and heuristic mule scores are currently weak |
+| Graph temporal leakage | Invalid model evaluation | Strict `< cutoff` snapshots, equal-time batching, explicit cutoff columns, and unit tests |
+| Large graphs exceed local memory | Build/training may fail on full 6.36M PaySim | Current run uses a 200k-row sample; larger work needs streaming aggregation/sampling and memory measurement |
+| API accepts upstream probabilities | Caller can submit arbitrary risk signals | Documentation identifies it as a scoring boundary, not a self-contained model server; no authentication is configured |
+| MLflow model serialization security | Untrusted package loading can execute or destabilize a process | Local joblib artifacts are logged as files; MLflow model packaging is not used to bypass skops trust checks |
+| Docker not verified | Compose may have configuration/runtime issues | Dockerfile/Compose and CI are written; the Docker stack was not run locally |
+| AWS costs and security | Accidental bill or exposed services | Terraform defaults to zero resources; no `apply` or AWS resource creation performed; private networking/security still needed |
+| Windows process/thread limits | Test runners may fail to spawn worker threads | Tests passed with BLAS thread counts limited to one; native venv launcher was unreliable in the authoring session |
+
+## Stop conditions
+
+- Do not train or report on real financial customer data.
+- Do not treat a synthetic hold as a real payment block.
+- Do not promote a model from its test score; promotion gates must use validation evidence.
+- Do not apply Terraform until a resource-by-resource cost and security review is approved.

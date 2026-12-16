@@ -45,11 +45,11 @@ class QualityReport:
         return p
 
 
-def _row_level_mask(df: pd.DataFrame, schema: pa.DataFrameSchema) -> pd.Series:
+def _row_level_mask(df: pd.DataFrame, schema: pa.DataFrameSchema) -> tuple[pd.Series, int, bool]:
     """Boolean mask of rows failing schema checks (coerce-safe)."""
     try:
         schema.validate(df, lazy=True)
-        return pd.Series(False, index=df.index)
+        return pd.Series(False, index=df.index), 0, True
     except pa.errors.SchemaErrors as exc:
         failure_cases = exc.failure_cases
         bad_idx = set()
@@ -60,10 +60,12 @@ def _row_level_mask(df: pd.DataFrame, schema: pa.DataFrameSchema) -> pd.Series:
                 except (TypeError, ValueError):
                     continue
         if bad_idx:
-            return df.index.isin(bad_idx)
-        # Fallback: mark whole frame invalid is too harsh; return all-False
-        # and rely on check-level report
-        return pd.Series(False, index=df.index)
+            return df.index.isin(bad_idx), len(failure_cases), False
+        # Dataset-level issues (for example missing required columns) cannot be
+        # safely assigned to individual rows, so fail closed for this frame.
+        return pd.Series(True, index=df.index), len(failure_cases), False
+    except pa.errors.SchemaError:
+        return pd.Series(True, index=df.index), 1, False
 
 
 def validate_dataframe(
@@ -80,15 +82,15 @@ def validate_dataframe(
     report.checks["columns_present"] = sorted(str(c) for c in df.columns.tolist())
     report.checks["dtypes"] = {c: str(t) for c, t in df.dtypes.items()}
 
-    mask = _row_level_mask(df, schema)
+    mask, schema_failure_cases, schema_valid = _row_level_mask(df, schema)
+    report.checks["schema_valid"] = schema_valid
+    report.checks["schema_failure_cases"] = schema_failure_cases
     rejected_idx: set = set()
     rejected_parts: list[pd.DataFrame] = []
     if mask.any():
         bad = df.index[mask]
         rejected_idx.update(bad)
-        rejected_parts.append(
-            df.loc[mask].assign(_reject_reason="schema_check_failed")
-        )
+        rejected_parts.append(df.loc[mask].assign(_reject_reason="schema_check_failed"))
     valid = df.loc[~df.index.isin(rejected_idx)].copy()
 
     # Semantic checks beyond pandera
@@ -98,14 +100,10 @@ def validate_dataframe(
         new_bad = [i for i in df.index[neg] if i not in rejected_idx]
         if new_bad:
             rejected_idx.update(new_bad)
-            rejected_parts.append(
-                df.loc[new_bad].assign(_reject_reason="negative_amount")
-            )
+            rejected_parts.append(df.loc[new_bad].assign(_reject_reason="negative_amount"))
             valid = valid.drop(index=new_bad)
 
-    rejected = (
-        pd.concat(rejected_parts) if rejected_parts else df.iloc[0:0].copy()
-    )
+    rejected = pd.concat(rejected_parts) if rejected_parts else df.iloc[0:0].copy()
     report.valid_rows = len(valid)
     report.rejected_rows = len(rejected)
 

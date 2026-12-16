@@ -25,7 +25,10 @@ def adapt_ulb(raw: pd.DataFrame) -> pd.DataFrame:
             "tx_type": "CARD",
             "source_account": pd.NA,
             "dest_account": pd.NA,
-            "attributes": [{**a, "Time": float(r.Time)} for a, r in zip(attrs, df.itertuples(index=False), strict=True)],
+            "attributes": [
+                {**a, "Time": float(r.Time)}
+                for a, r in zip(attrs, df.itertuples(index=False), strict=True)
+            ],
             "label_fraud": df["Class"].astype(bool),
             "label_mule": pd.NA,
             "fraud_ring_id": pd.NA,

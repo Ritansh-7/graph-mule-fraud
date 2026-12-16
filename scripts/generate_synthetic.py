@@ -24,9 +24,11 @@ def main() -> None:
     log.info("transactions → %s", tx_path)
     log.info("accounts     → %s", ac_path)
     print(f"transactions: {len(data.transactions)}  accounts: {len(data.accounts)}")
-    print(f"fraud tx: {int(data.transactions['label_fraud'].sum())}  "
-          f"mule accounts: {int(data.accounts['is_mule_account'].sum())}  "
-          f"rings: {data.accounts['fraud_ring_id'].nunique() - 1}")
+    print(
+        f"fraud tx: {int(data.transactions['label_fraud'].sum())}  "
+        f"mule accounts: {int(data.accounts['is_mule_account'].sum())}  "
+        f"rings: {data.accounts['fraud_ring_id'].nunique() - 1}"
+    )
 
 
 if __name__ == "__main__":

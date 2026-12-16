@@ -1,92 +1,51 @@
 # Canonical Graph Schema
 
-Two complementary representations are built per dataset. Both serialize to
-Parquet/JSON under `data/processed/<dataset>/graph/`.
+Graph tables are written under `data/processed/<dataset>/graph/`. Labels may be stored for evaluation but are never copied into graph features.
 
-## 1. Account-transfer graph (PaySim, synthetic)
+## Account transfer graph: PaySim and synthetic
 
-Directed multigraph: `G = (V, E)` where parallel edges keep per-transaction
-attributes.
+`NetworkXGraphRepository` stores a directed `MultiDiGraph`. Each transaction is a separate directed edge, including repeated transfers between the same accounts.
 
 ### Nodes
 
-| field | type | notes |
+| Attribute | Type | Meaning |
 |---|---|---|
-| `node_id` | str | `acct:{nameOrig/nameDest}` for accounts; `merchant:{id}` for PaySim `M*` destinations (after verification) |
-| `node_type` | str | `account` \| `merchant` |
-| `source_dataset` | str | `paysim` / `synthetic` |
-| `first_seen` | int | earliest event_time |
-| `last_seen` | int | latest event_time |
-| `attributes` | dict | aggregated stats only when snapshot-scoped |
+| `node_id` | string | Dataset-namespaced account or merchant ID |
+| `node_type` | string | `account` or `merchant` |
+| `first_seen` | numeric | Earliest included event in this snapshot |
+| `last_seen` | numeric | Latest included event in this snapshot |
 
-### Edges (one per transaction)
+### Edges
 
-| field | type | notes |
+| Attribute | Type | Meaning |
 |---|---|---|
-| `edge_id` | str | `{dataset}:{transaction_id}` |
-| `src` | str | node_id |
-| `dst` | str | node_id |
-| `edge_type` | str | `TRANSFER` (PaySim types mapped) |
-| `event_time` | int | `step` |
-| `amount` | float | |
-| `tx_type` | str | original `type` |
-| `label_fraud` | bool | target — stored on edge, never a feature |
+| `edge_id` | string | Canonical transaction ID |
+| `src`, `dst` | string | Origin and destination node IDs |
+| `edge_type` | string | `TRANSFER` |
+| `event_time` | numeric | PaySim step or synthetic event time |
+| `amount` | float | Transfer amount |
+| `tx_type` | string | Original source transaction type |
+| `label_fraud` | nullable boolean | Transaction target; retained for evaluation only |
 
-Direction is always origin → destination. Self-loops preserved if present.
+## IEEE-CIS transaction-attribute graph
 
-## 2. Transaction-centric heterogeneous graph (all datasets)
+IEEE-CIS uses transaction nodes and shared attribute nodes. It has no invented money-transfer/account edges.
 
-```
-Account ──INITIATED_BY──> Transaction <──RECEIVED_BY── Account
-Account/attr nodes also link via dataset-specific relations
-```
+- Transaction node: `transaction:<transaction_id>`.
+- Attribute node: `<field>:<value>`; field name remains part of the key.
+- Edge: transaction to attribute with an explicit `HAS_<FIELD>` edge type.
+- Missing values create no edge. Each field’s attribute values are retained only when support is at least `min_support` and frequency is no greater than `max_fraction`.
 
-### Node types
+The adapter preserves identity/card/device/address/email values as relationship signals, not verified identities. The builder defaults to minimum support 5 and maximum prevalence 50%.
 
-- `account` — PaySim/synthetic accounts
-- `transaction` — one node per transaction
-- `card_attr`, `device_attr`, `addr_attr`, `email_attr` — IEEE-CIS only,
-  keys namespaced by field: `card1:<hash>`, `deviceinfo:<value>`, ...
+## Snapshot contract
 
-### Edge types
+`snapshot(cutoff)` includes only events with `event_time < cutoff`. Nodes are created from included edges, so future-only nodes do not leak into an earlier snapshot. Account feature rows carry the cutoff used to calculate them. Every transaction at one timestamp sees the same state before that timestamp’s events are applied.
 
-- `INITIATED` (account → transaction), `RECEIVED_BY` inverse stored as
-  transaction → account for direction clarity
-- IEEE-CIS: `HAS_CARD`, `HAS_DEVICE`, `HAS_ADDR`, `HAS_EMAIL` (transaction → attr)
+## Output tables
 
-### Edge attributes
-
-`amount`, `event_time`, `tx_type`, `attributes` (JSON), `label_fraud`.
-
-## 3. Storage abstraction
-
-```python
-class GraphRepository(Protocol):
-    def add_node(self, node: GraphNode) -> None: ...
-    def add_edge(self, edge: GraphEdge) -> None: ...
-    def neighbors(self, node_id: str, *, as_of: int | None = None) -> ...: ...
-    def subgraph(self, node_ids: Iterable[str], *, as_of: int | None = None): ...
-    def snapshot(self, cutoff: int) -> GraphSnapshot: ...
-```
-
-Implementations:
-
-- `NetworkXGraphRepository` — local dev/tests (default)
-- `MockGraphRepository` — unit tests
-- `NeptuneGraphRepository` — AWS only, Gremlin via `neptune` endpoint; not
-  exercised until Milestone 15 and only with approval.
-
-## 4. Snapshot semantics
-
-A snapshot = graph restricted to `event_time <= cutoff` plus node/edge
-aggregates computed within that window. Every graph feature table records
-`cutoff` so leakage audits are possible.
-
-## 5. IEEE-CIS cardinality rules
-
-- Attribute value must appear in ≥ `min_support` (default 5) and ≤
-  `max_fraction` (default 50%) of transactions to become a shared node;
-  rarer values become transaction-local attributes; too-common values are
-  dropped as uninformative.
-- Missing values → no edge (absence is itself weak signal, captured by
-  feature flags, not fake nodes).
+- `account_features.parquet`: degrees, fan-in/out, amounts, turnover, PageRank, betweenness where tractable, reciprocal neighbors, and two-hop reach.
+- `communities.parquet`: Louvain community assignment with cutoff.
+- `account_risk.parquet`: heuristic investigation score and reason codes.
+- Transaction-centric PaySim/synthetic: `transaction_nodes.parquet` and `transaction_edges.parquet`, built with `--transaction-centric`.
+- IEEE-CIS: `hetero_nodes.parquet` and `hetero_edges.parquet`.

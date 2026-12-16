@@ -15,6 +15,11 @@ data/synthetic/
 artifacts/
 reports/
 mlruns/
+mlflow.db
+fraud_dev.db
+*.db
+*.db-shm
+*.db-wal
 *.parquet
 *.pt
 *.pth

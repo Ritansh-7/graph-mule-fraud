@@ -1,66 +1,49 @@
 # Data Flow
 
-## Batch pipeline (training / backfill)
+## Batch pipeline
 
-```
-Kaggle / local CSV
-   │  scripts/download_data.py  (kaggle API → data/raw/<dataset>/)
-   ▼
-Raw CSV (immutable, checksummed in manifest)
-   │  ingest → validate (Pandera schema + quality checks)
-   │      rejected rows → reports/data_quality/<dataset>_rejected.parquet + reasons
-   ▼
-Canonical transactions.parquet  (data/interim/<dataset>/)
-   │  feature engineering (temporal features use only past rows)
-   ▼
-features.parquet  (data/processed/<dataset>/)
-   │                    │
-   ▼                    ▼
-Tabular train/     Graph construction → snapshots (cutoff-indexed)
-eval/test split    → graph feature tables → PyG datasets
-   │                    │
-   ▼                    ▼
-Model training ──> MLflow logging ──> artifacts/models/
-   │
-   ▼
-Evaluation reports (reports/evaluations/) → threshold + risk config (configs/risk/)
+```text
+Public/local CSV or controlled generator
+    -> dataset adapter and schema validation
+    -> rejected-row Parquet + quality report
+    -> canonical transactions Parquet and provenance manifest
+    -> transaction features and chronological train/validation/test partitions
+    -> model reports, local artifacts, optional MLflow run
+    -> graph build and cutoff-indexed account/community features
+    -> optional GNN and graph-feature comparisons
 ```
 
-## Online (simulated) pipeline
+Each source has an independent canonical dataset directory. Dataset-specific IDs are namespaced; the system never links customers across unrelated datasets.
 
-```
-Event simulator (replays historical tx in step order, marks simulated=true)
-   │  stable event_id = hash(source_dataset, source_txn_id)
-   ▼
-Producer ──local queue──> Consumer
-                              │ validate → idempotency check → score
-                              │   (tx model + account/graph risk from
-                              │    snapshot as of event_time)
-                              ▼
-                    persist transaction + prediction
-                              │ risk >= threshold → create alert (NEW)
-                              ▼
-                    async graph-state update (applied AFTER scoring,
-                    so a transaction never sees itself — no self-leakage)
-```
+## Prediction-time graph semantics
 
-## Scoring request path (FastAPI)
+For a transaction observed at `T`, a feature snapshot contains edges strictly before `T`. Events at the same timestamp are scored from the same prior state. The current event is added to streaming graph state after its score has been produced. Snapshots record the cutoff so leakage can be audited.
 
-```
-POST /api/v1/transactions/score
-  → Pydantic validation → idempotency lookup
-  → feature build (historical only) → tabular model → account risk lookup
-  → graph risk lookup (precomputed snapshot features) → hybrid engine
-  → persist prediction → maybe create alert → response with reason codes
+The tabular PaySim velocity counts use only earlier time steps. The model feature selector excludes account identifiers, labels, synthetic ring IDs, existing rule flags, and raw attribute dictionaries.
+
+## API scoring path
+
+```text
+POST /predict or /transactions/score
+    -> load-once model inference or validate caller-supplied probability
+    -> idempotency lookup
+    -> hybrid fusion, category, decision, and reason codes
+    -> persist probability, score, model version, audit entry, and optional NEW alert
+    -> response
 ```
 
-## Temporal correctness rules
+`/predict` loads an exported model bundle once at process startup; its SHA-256, feature contract, and validation-selected threshold are checked from sidecar metadata. `/transactions/score` remains available to upstream callers. SQLite is the native local default; PostgreSQL is enabled by Compose. Alembic migrations create and upgrade the schema.
 
-1. All rolling/velocity features are computed with `shift(1)`-style history —
-   a row never sees its own or future values.
-2. Splits are chronological on `step`/`Time`: train < validation < test.
-3. Graph snapshots are tagged with a cutoff; features for prediction at time T
-   use edges with `event_time < T` only.
-4. Community detection and centrality run on frozen snapshots, never on the
-   "final" graph when scoring historical rows.
-5. Preprocessors (scalers, encoders) are fit on the training partition only.
+## Simulated streaming path
+
+```text
+Canonical event replay in timestamp order
+    -> local async queue
+    -> validate and deduplicate event ID
+    -> score against prior graph state
+    -> persist/result callback
+    -> graph update after successful score
+    -> retry transient errors; record exhausted failures
+```
+
+`KinesisPublisher` is an optional producer adapter. No queue, stream, Lambda, or AWS resource is created by the local replay command.

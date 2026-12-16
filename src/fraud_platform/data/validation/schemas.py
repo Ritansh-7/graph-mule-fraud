@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
-from pandera import Check, Column, DataFrameSchema
+from pandera.pandas import Check, Column, DataFrameSchema
 
 PAYSIM_RAW_SCHEMA = DataFrameSchema(
     {
         "step": Column(int, checks=Check.ge(0), nullable=False),
-        "type": Column(str, checks=Check.isin(["CASH_IN", "CASH_OUT", "DEBIT", "PAYMENT", "TRANSFER"]), nullable=False),
+        "type": Column(
+            str,
+            checks=Check.isin(["CASH_IN", "CASH_OUT", "DEBIT", "PAYMENT", "TRANSFER"]),
+            nullable=False,
+        ),
         "amount": Column(float, checks=Check.ge(0), nullable=False),
         "nameOrig": Column(str, nullable=False),
         "oldbalanceOrg": Column(float, checks=Check.ge(0), nullable=False),

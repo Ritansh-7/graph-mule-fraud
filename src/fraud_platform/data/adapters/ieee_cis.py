@@ -11,11 +11,44 @@ from __future__ import annotations
 import pandas as pd
 
 ID_PREFIX_COLS = [
-    "id_01", "id_02", "id_03", "id_04", "id_05", "id_06", "id_07",
-    "id_08", "id_09", "id_10", "id_11", "id_12", "id_13", "id_14", "id_15",
-    "id_16", "id_17", "id_18", "id_19", "id_20", "id_21", "id_22",
-    "id_23", "id_24", "id_25", "id_26", "id_27", "id_28", "id_29", "id_30",
-    "id_31", "id_32", "id_33", "id_34", "id_35", "id_36", "id_37", "id_38",
+    "id_01",
+    "id_02",
+    "id_03",
+    "id_04",
+    "id_05",
+    "id_06",
+    "id_07",
+    "id_08",
+    "id_09",
+    "id_10",
+    "id_11",
+    "id_12",
+    "id_13",
+    "id_14",
+    "id_15",
+    "id_16",
+    "id_17",
+    "id_18",
+    "id_19",
+    "id_20",
+    "id_21",
+    "id_22",
+    "id_23",
+    "id_24",
+    "id_25",
+    "id_26",
+    "id_27",
+    "id_28",
+    "id_29",
+    "id_30",
+    "id_31",
+    "id_32",
+    "id_33",
+    "id_34",
+    "id_35",
+    "id_36",
+    "id_37",
+    "id_38",
 ]
 
 CARD_COLS = ["card1", "card2", "card3", "card4", "card5", "card6"]
@@ -35,9 +68,18 @@ def adapt_ieee_cis(
         df = df.merge(identity[["TransactionID"] + id_cols], on="TransactionID", how="left")
 
     # preserve every remaining column as a namespaced attribute
-    attr_cols = [c for c in df.columns if c not in {
-        "TransactionID", "TransactionDT", "TransactionAmt", "ProductCD", "isFraud",
-    }]
+    attr_cols = [
+        c
+        for c in df.columns
+        if c
+        not in {
+            "TransactionID",
+            "TransactionDT",
+            "TransactionAmt",
+            "ProductCD",
+            "isFraud",
+        }
+    ]
 
     attrs = []
     for row in df[attr_cols].itertuples(index=False, name=None):
