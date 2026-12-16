@@ -148,9 +148,7 @@ class Neo4jExporter:
                 )
             logger.info(f"Updated {len(account_risk)} account risk scores")
 
-    def export_transaction_heterograph(
-        self, nodes: pd.DataFrame, edges: pd.DataFrame
-    ) -> None:
+    def export_transaction_heterograph(self, nodes: pd.DataFrame, edges: pd.DataFrame) -> None:
         """Export transaction-attribute heterogeneous graph to Neo4j.
 
         Args:
@@ -219,7 +217,7 @@ class Neo4jExporter:
         for projection in projections:
             try:
                 self._execute(projection)
-                logger.info(f"Created graph projection")
+                logger.info("Created graph projection")
             except Exception as e:
                 logger.warning(f"Graph projection may already exist or GDS not installed: {e}")
 
@@ -257,7 +255,7 @@ def export_to_neo4j(
             edges_path = base_path / "hetero_edges.parquet"
             if not nodes_path.exists() or not edges_path.exists():
                 raise FileNotFoundError(
-                    f"Heterogeneous graph not found. Run build_graph.py with --heterogeneous first."
+                    "Heterogeneous graph not found. Run build_graph.py with --heterogeneous first."
                 )
             nodes = pd.read_parquet(nodes_path)
             edges = pd.read_parquet(edges_path)

@@ -171,6 +171,7 @@ async def get_accounts(limit: int = 100, offset: int = 0, search: str = ""):
     # Return list of accounts with pagination
     pass
 
+
 # Get single account with all details
 @app.get("/accounts/{account_id}")
 async def get_account(account_id: str):
@@ -180,6 +181,7 @@ async def get_account(account_id: str):
     # - Transactions
     # - Related accounts
     pass
+
 
 # Get graph data for visualization
 @app.get("/graph/{account_id}")

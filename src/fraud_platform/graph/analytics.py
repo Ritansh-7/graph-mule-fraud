@@ -109,9 +109,7 @@ def community_risk(features: pd.DataFrame) -> pd.DataFrame:
     out_amount = pd.to_numeric(data.get("out_amount", 0), errors="coerce").fillna(0.0)
     data["degree"] = data["in_degree"] + data["out_degree"]
     data["balanced"] = (
-        (in_amount > 0)
-        & (out_amount > 0)
-        & data["turnover_ratio"].between(0.75, 1.25)
+        (in_amount > 0) & (out_amount > 0) & data["turnover_ratio"].between(0.75, 1.25)
     )
     grouped = data.groupby("community_id", sort=True)
     summary = grouped.agg(
@@ -128,7 +126,9 @@ def community_risk(features: pd.DataFrame) -> pd.DataFrame:
         return pd.Series(1.0 - np.exp(-clipped / scale), index=values.index)
 
     max_pagerank = float(summary["pagerank"].max())
-    centrality = summary["pagerank"] / max_pagerank if max_pagerank > 0 else summary["pagerank"] * 0.0
+    centrality = (
+        summary["pagerank"] / max_pagerank if max_pagerank > 0 else summary["pagerank"] * 0.0
+    )
     evidence = (
         0.25 * saturate(summary["fan_in"], 5.0)
         + 0.25 * saturate(summary["fan_out"], 3.0)

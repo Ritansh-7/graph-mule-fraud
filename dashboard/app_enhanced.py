@@ -2,17 +2,13 @@
 
 from __future__ import annotations
 
-import json
-import os
 import sys
-from datetime import datetime, timedelta
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 import networkx as nx
 import pandas as pd
-import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
 
@@ -184,6 +180,7 @@ def load_transactions(dataset: str) -> pd.DataFrame:
         return pd.DataFrame()
     exclude = {"attributes", "label_mule", "fraud_ring_id", "entity_role", "scenario_id"}
     import pyarrow.parquet as pq
+
     table = pq.read_table(path)
     cols = [c for c in table.column_names if c not in exclude]
     return pd.read_parquet(path, columns=cols)
@@ -351,7 +348,11 @@ def render_entity_network_graph(account: str, tx: pd.DataFrame) -> None:
     node_x = [positions[node][0] for node in graph.nodes()]
     node_y = [positions[node][1] for node in graph.nodes()]
     node_colors = [
-        "#ff6b6b" if node == account else "#00d685" if len(list(graph.neighbors(node))) > 3 else "#58a6ff"
+        "#ff6b6b"
+        if node == account
+        else "#00d685"
+        if len(list(graph.neighbors(node))) > 3
+        else "#58a6ff"
         for node in graph.nodes()
     ]
 
@@ -363,7 +364,10 @@ def render_entity_network_graph(account: str, tx: pd.DataFrame) -> None:
         textposition="top center",
         textfont={"size": 10, "color": "#e6edf3"},
         hoverinfo="text",
-        hovertext=[f"Account: {node}<br>Connections: {len(list(graph.neighbors(node)))}" for node in graph.nodes()],
+        hovertext=[
+            f"Account: {node}<br>Connections: {len(list(graph.neighbors(node)))}"
+            for node in graph.nodes()
+        ],
         marker={
             "size": [15 if node == account else 10 for node in graph.nodes()],
             "color": node_colors,
@@ -388,16 +392,42 @@ def render_investigation_timeline() -> None:
     st.subheader("Investigation Timeline")
 
     events = [
-        {"time": "2026-12-14 14:30", "event": "Alert triggered: High fan-in detected", "type": "alert"},
+        {
+            "time": "2026-12-14 14:30",
+            "event": "Alert triggered: High fan-in detected",
+            "type": "alert",
+        },
         {"time": "2026-12-14 15:00", "event": "Case created: CASE-2026-0412", "type": "case"},
-        {"time": "2026-12-14 15:30", "event": "Initial analysis: 14 linked accounts identified", "type": "analysis"},
-        {"time": "2026-12-14 16:00", "event": "Community detection: Whitford mule ring surfaced", "type": "analysis"},
-        {"time": "2026-12-14 16:30", "event": "Evidence collected: 24 adverse media hits", "type": "evidence"},
+        {
+            "time": "2026-12-14 15:30",
+            "event": "Initial analysis: 14 linked accounts identified",
+            "type": "analysis",
+        },
+        {
+            "time": "2026-12-14 16:00",
+            "event": "Community detection: Whitford mule ring surfaced",
+            "type": "analysis",
+        },
+        {
+            "time": "2026-12-14 16:30",
+            "event": "Evidence collected: 24 adverse media hits",
+            "type": "evidence",
+        },
         {"time": "2026-12-14 17:00", "event": "Assigned to L2 Review", "type": "status"},
     ]
 
     for i, event in enumerate(events):
-        icon = "🚨" if event["type"] == "alert" else "📋" if event["type"] == "case" else "🔬" if event["type"] == "analysis" else "📄" if event["type"] == "evidence" else "📊"
+        icon = (
+            "🚨"
+            if event["type"] == "alert"
+            else "📋"
+            if event["type"] == "case"
+            else "🔬"
+            if event["type"] == "analysis"
+            else "📄"
+            if event["type"] == "evidence"
+            else "📊"
+        )
 
         with st.expander(f"{icon} {event['time']} - {event['event']}", expanded=(i == 0)):
             st.write(f"**Event Type:** {event['type'].title()}")
@@ -410,12 +440,37 @@ def render_evidence_pool() -> None:
     st.subheader("Evidence Pool")
 
     evidence = [
-        {"type": "document", "title": "Account Profile - A001", "source": "Internal", "date": "2026-12-14"},
-        {"type": "news", "title": "Whitford fraud scheme investigation", "source": "Reuters", "date": "2026-12-10"},
+        {
+            "type": "document",
+            "title": "Account Profile - A001",
+            "source": "Internal",
+            "date": "2026-12-14",
+        },
+        {
+            "type": "news",
+            "title": "Whitford fraud scheme investigation",
+            "source": "Reuters",
+            "date": "2026-12-10",
+        },
         {"type": "alert", "title": "SAR-2026-0892", "source": "System", "date": "2026-12-12"},
-        {"type": "document", "title": "Transaction Report Q4", "source": "Internal", "date": "2026-12-14"},
-        {"type": "news", "title": "Money laundering ring busted", "source": "AP News", "date": "2026-12-08"},
-        {"type": "alert", "title": "AML Alert - High Risk", "source": "System", "date": "2026-12-13"},
+        {
+            "type": "document",
+            "title": "Transaction Report Q4",
+            "source": "Internal",
+            "date": "2026-12-14",
+        },
+        {
+            "type": "news",
+            "title": "Money laundering ring busted",
+            "source": "AP News",
+            "date": "2026-12-08",
+        },
+        {
+            "type": "alert",
+            "title": "AML Alert - High Risk",
+            "source": "System",
+            "date": "2026-12-13",
+        },
     ]
 
     cols = st.columns(3)
@@ -432,9 +487,9 @@ def render_evidence_pool() -> None:
                     margin-bottom: 12px;
                 ">
                     <div style="font-size: 24px; margin-bottom: 8px;">{icon}</div>
-                    <div style="font-weight: 600; color: #e6edf3; margin-bottom: 4px;">{item['title']}</div>
-                    <div style="font-size: 12px; color: #8b949e;">Source: {item['source']}</div>
-                    <div style="font-size: 12px; color: #8b949e;">Date: {item['date']}</div>
+                    <div style="font-weight: 600; color: #e6edf3; margin-bottom: 4px;">{item["title"]}</div>
+                    <div style="font-size: 12px; color: #8b949e;">Source: {item["source"]}</div>
+                    <div style="font-size: 12px; color: #8b949e;">Date: {item["date"]}</div>
                 </div>
                 """,
                 unsafe_allow_html=True,
@@ -463,6 +518,7 @@ def render_ring_cluster_modal(account_risk: pd.DataFrame) -> None:
     linked_accounts = [f"A{i}" for i in range(1, 15)]
 
     import math
+
     angles = [2 * math.pi * i / len(linked_accounts) for i in range(len(linked_accounts))]
     radius = 1.0
 
@@ -471,7 +527,7 @@ def render_ring_cluster_modal(account_risk: pd.DataFrame) -> None:
     outer_y = [radius * math.sin(a) for a in angles]
 
     edge_x, edge_y = [], []
-    for ox, oy in zip(outer_x, outer_y):
+    for ox, oy in zip(outer_x, outer_y, strict=False):
         edge_x.extend([center_x, ox, None])
         edge_y.extend([center_y, oy, None])
 
@@ -534,7 +590,9 @@ def main() -> None:
     features, assignments, account_risk = load_graph(dataset)
 
     if tx.empty:
-        st.info(f"No canonical {dataset} data found. Run `scripts/ingest_data.py --dataset {dataset}` first.")
+        st.info(
+            f"No canonical {dataset} data found. Run `scripts/ingest_data.py --dataset {dataset}` first."
+        )
         return
 
     # Case Management View
@@ -559,7 +617,9 @@ def main() -> None:
         col1, col2, col3 = st.columns(3)
         col1.metric("Total Transactions", f"{len(tx):,}")
         col2.metric("Fraud Labels", f"{int(tx.label_fraud.fillna(False).sum()):,}")
-        accounts = pd.concat([tx.source_account, tx.dest_account], ignore_index=True).dropna().nunique()
+        accounts = (
+            pd.concat([tx.source_account, tx.dest_account], ignore_index=True).dropna().nunique()
+        )
         col3.metric("Unique Accounts", f"{accounts:,}")
 
         st.markdown("---")
@@ -586,8 +646,20 @@ def main() -> None:
             with col1:
                 st.metric("Account Risk Score", f"{row.account_risk:.3f}")
             with col2:
-                risk_cat = "HIGH" if row.account_risk >= 0.8 else "MEDIUM" if row.account_risk >= 0.5 else "LOW"
-                color = "#ff6b6b" if risk_cat == "HIGH" else "#ffa726" if risk_cat == "MEDIUM" else "#00d685"
+                risk_cat = (
+                    "HIGH"
+                    if row.account_risk >= 0.8
+                    else "MEDIUM"
+                    if row.account_risk >= 0.5
+                    else "LOW"
+                )
+                color = (
+                    "#ff6b6b"
+                    if risk_cat == "HIGH"
+                    else "#ffa726"
+                    if risk_cat == "MEDIUM"
+                    else "#00d685"
+                )
                 st.markdown(
                     f"""
                     <div style="
@@ -608,7 +680,9 @@ def main() -> None:
 
     with tabs[2]:
         # Adverse Media tab
-        st.info("Adverse media integration pending. This will show news/articles linked to entities.")
+        st.info(
+            "Adverse media integration pending. This will show news/articles linked to entities."
+        )
 
     with tabs[3]:
         # Transactions tab
@@ -616,10 +690,20 @@ def main() -> None:
         view = tx
         if query:
             mask = view.transaction_id.astype(str).str.contains(query, case=False, regex=False)
-            mask |= view.source_account.fillna("").astype(str).str.contains(query, case=False, regex=False)
-            mask |= view.dest_account.fillna("").astype(str).str.contains(query, case=False, regex=False)
+            mask |= (
+                view.source_account.fillna("")
+                .astype(str)
+                .str.contains(query, case=False, regex=False)
+            )
+            mask |= (
+                view.dest_account.fillna("")
+                .astype(str)
+                .str.contains(query, case=False, regex=False)
+            )
             view = view[mask]
-        st.dataframe(view.drop(columns=["attributes"], errors="ignore").head(500), use_container_width=True)
+        st.dataframe(
+            view.drop(columns=["attributes"], errors="ignore").head(500), use_container_width=True
+        )
 
     with tabs[4]:
         # Documents tab

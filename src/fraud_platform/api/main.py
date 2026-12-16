@@ -9,7 +9,6 @@ import uuid
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 
-import networkx as nx
 from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Request, Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -465,7 +464,7 @@ def list_accounts(
     # Try to load from graph files first
     try:
         import pandas as pd
-        
+
         base = get_settings().data_dir / "processed" / dataset / "graph" / "snapshots"
         snapshots = (
             sorted((p for p in base.iterdir() if p.is_dir()), key=lambda p: float(p.name))
@@ -474,59 +473,77 @@ def list_accounts(
         )
         if snapshots:
             folder = snapshots[-1]
-            
+
             # Check file sizes before loading
             risk_path = folder / "account_risk.parquet"
             risk_size_mb = risk_path.stat().st_size / (1024 * 1024) if risk_path.exists() else 0
-            
+
             # For large files, use chunked reading
             if risk_size_mb > 20:
                 # Chunked approach: read in chunks, filter/sort progressively
                 chunk_size = 10000
                 all_data = []
                 total_count = 0
-                
+
                 # First pass: count total and collect top risk accounts
-                for chunk in pd.read_parquet(risk_path, columns=["account_id", "account_risk", "cutoff"], chunksize=chunk_size):
+                for chunk in pd.read_parquet(
+                    risk_path,
+                    columns=["account_id", "account_risk", "cutoff"],
+                    chunksize=chunk_size,
+                ):
                     if search:
                         chunk = chunk[chunk.account_id.str.contains(search, case=False, na=False)]
                     total_count += len(chunk)
                     all_data.append(chunk)
                     if total_count > 50000:  # Cap at 50k for search
                         break
-                
+
                 if all_data:
                     merged = pd.concat(all_data, ignore_index=True)
                 else:
                     merged = pd.DataFrame(columns=["account_id", "account_risk", "cutoff"])
             else:
                 # Small file - load directly
-                account_risk = pd.read_parquet(risk_path, columns=["account_id", "account_risk", "cutoff"])
-                
+                account_risk = pd.read_parquet(
+                    risk_path, columns=["account_id", "account_risk", "cutoff"]
+                )
+
                 # Apply search filter
                 if search:
-                    account_risk = account_risk[account_risk.account_id.str.contains(search, case=False, na=False)]
-                
+                    account_risk = account_risk[
+                        account_risk.account_id.str.contains(search, case=False, na=False)
+                    ]
+
                 merged = account_risk.copy()
                 total_count = len(merged)
-            
+
             # Sort by risk score
             merged = merged.sort_values("account_risk", ascending=False)
-            
+
             # Now load only the accounts we need for the current page + a bit more for merges
             paginated_ids = merged.iloc[offset : offset + limit]["account_id"].tolist()
             needed_ids = set(paginated_ids)
-            
+
             # Load other data only for needed accounts
-            communities = pd.read_parquet(folder / "communities.parquet", columns=["account_id", "community_id", "cutoff"])
+            communities = pd.read_parquet(
+                folder / "communities.parquet", columns=["account_id", "community_id", "cutoff"]
+            )
             communities = communities[communities.account_id.isin(needed_ids)]
-            
+
             account_features = pd.read_parquet(
                 folder / "account_features.parquet",
-                columns=["account_id", "cutoff", "in_degree", "out_degree", "fan_in", "fan_out", "pagerank"]
+                columns=[
+                    "account_id",
+                    "cutoff",
+                    "in_degree",
+                    "out_degree",
+                    "fan_in",
+                    "fan_out",
+                    "pagerank",
+                ],
             )
             account_features = account_features[account_features.account_id.isin(needed_ids)]
-            
+
             # Merge only the paginated rows
             paginated = merged.iloc[offset : offset + limit]
             paginated = paginated.merge(communities, on=["account_id", "cutoff"], how="left")
@@ -537,8 +554,14 @@ def list_accounts(
                     {
                         "account_id": str(row.account_id),
                         "account_risk": float(row.account_risk),
-                        "risk_category": "HIGH" if row.account_risk >= 0.8 else "MEDIUM" if row.account_risk >= 0.5 else "LOW",
-                        "community_id": str(row.community_id) if pd.notna(row.community_id) else None,
+                        "risk_category": "HIGH"
+                        if row.account_risk >= 0.8
+                        else "MEDIUM"
+                        if row.account_risk >= 0.5
+                        else "LOW",
+                        "community_id": str(row.community_id)
+                        if pd.notna(row.community_id)
+                        else None,
                         "in_degree": int(row.in_degree) if pd.notna(row.in_degree) else 0,
                         "out_degree": int(row.out_degree) if pd.notna(row.out_degree) else 0,
                         "fan_in": int(row.fan_in) if pd.notna(row.fan_in) else 0,
@@ -585,7 +608,9 @@ def list_accounts(
 
 
 @app.get("/accounts/{account_id}")
-def account_profile(account_id: str, session: Session = SessionDep, dataset: str = "paysim") -> dict:
+def account_profile(
+    account_id: str, session: Session = SessionDep, dataset: str = "paysim"
+) -> dict:
     # Try to get from database first
     records = session.scalars(
         select(TransactionScore).where(
@@ -599,6 +624,7 @@ def account_profile(account_id: str, session: Session = SessionDep, dataset: str
     if not rows:
         try:
             import pandas as pd
+
             base = get_settings().data_dir / "processed" / dataset / "graph" / "snapshots"
             snapshots = (
                 sorted((p for p in base.iterdir() if p.is_dir()), key=lambda p: float(p.name))
@@ -613,23 +639,28 @@ def account_profile(account_id: str, session: Session = SessionDep, dataset: str
 
                 # Build id lookups once instead of scanning the frame per row.
                 risk_by_id = dict(
-                    zip(account_risk["account_id"].astype(str), account_risk["account_risk"].astype(float))
+                    zip(
+                        account_risk["account_id"].astype(str),
+                        account_risk["account_risk"].astype(float),
+                        strict=True,
+                    )
                 )
                 feature_by_id = {
                     str(row["account_id"]): row
                     for row in account_features.to_dict(orient="records")
                 }
-                community_by_id = dict(
-                    zip(communities["account_id"].astype(str), communities["community_id"].astype(str))
-                )
                 accounts_by_community: dict[str, list[str]] = {}
                 for comm_account, comm_value in zip(
-                    communities["account_id"].astype(str), communities["community_id"].astype(str)
+                    communities["account_id"].astype(str),
+                    communities["community_id"].astype(str),
+                    strict=True,
                 ):
                     accounts_by_community.setdefault(comm_value, []).append(comm_account)
 
                 acc_row = account_risk[account_risk["account_id"].astype(str) == account_id]
-                feat_row = account_features[account_features["account_id"].astype(str) == account_id]
+                feat_row = account_features[
+                    account_features["account_id"].astype(str) == account_id
+                ]
                 comm_row = communities[communities["account_id"].astype(str) == account_id]
 
                 if len(acc_row) > 0:
@@ -644,7 +675,7 @@ def account_profile(account_id: str, session: Session = SessionDep, dataset: str
                         if rc is not None:
                             if isinstance(rc, str):
                                 reason_codes = [rc]
-                            elif hasattr(rc, '__iter__') and not isinstance(rc, str):
+                            elif hasattr(rc, "__iter__") and not isinstance(rc, str):
                                 reason_codes = list(rc)
 
                     # Safe value extraction
@@ -674,12 +705,18 @@ def account_profile(account_id: str, session: Session = SessionDep, dataset: str
                                     continue
                                 peer_risk = risk_by_id[peer_id]
                                 peer_feat = feature_by_id.get(peer_id)
-                                related_accounts.append({
-                                    "account_id": peer_id,
-                                    "risk_category": "HIGH" if peer_risk >= 0.8 else "MEDIUM" if peer_risk >= 0.5 else "LOW",
-                                    "in_degree": int(get_val(peer_feat, "in_degree", 0)),
-                                    "out_degree": int(get_val(peer_feat, "out_degree", 0)),
-                                })
+                                related_accounts.append(
+                                    {
+                                        "account_id": peer_id,
+                                        "risk_category": "HIGH"
+                                        if peer_risk >= 0.8
+                                        else "MEDIUM"
+                                        if peer_risk >= 0.5
+                                        else "LOW",
+                                        "in_degree": int(get_val(peer_feat, "in_degree", 0)),
+                                        "out_degree": int(get_val(peer_feat, "out_degree", 0)),
+                                    }
+                                )
                                 if len(related_accounts) >= 10:
                                     break
                     except Exception:
@@ -739,11 +776,16 @@ def account_profile(account_id: str, session: Session = SessionDep, dataset: str
                             "name": "Degree Analysis",
                             "score": min(1.0, (in_degree_value + out_degree_value) / 50),
                             "threshold": 0.3,
-                            "status": "flagged" if in_degree_value + out_degree_value > 15 else "safe",
+                            "status": "flagged"
+                            if in_degree_value + out_degree_value > 15
+                            else "safe",
                             "timestamp": timestamp,
                             "reason": f"In-Degree: {in_degree_value}, Out-Degree: {out_degree_value} - Connection pattern",
                             "model_type": "Graph",
-                            "metrics": {"in_degree": in_degree_value, "out_degree": out_degree_value},
+                            "metrics": {
+                                "in_degree": in_degree_value,
+                                "out_degree": out_degree_value,
+                            },
                         },
                         {
                             "name": "Two-Hop Reach Analysis",
@@ -772,7 +814,11 @@ def account_profile(account_id: str, session: Session = SessionDep, dataset: str
                         "account_risk": account_risk_value,
                         "ml_probability": get_val(row, "ml_probability", 0.0),
                         "graph_risk": get_val(row, "graph_risk", account_risk_value),
-                        "risk_category": "HIGH" if account_risk_value >= 0.8 else "MEDIUM" if account_risk_value >= 0.5 else "LOW",
+                        "risk_category": "HIGH"
+                        if account_risk_value >= 0.8
+                        else "MEDIUM"
+                        if account_risk_value >= 0.5
+                        else "LOW",
                         "reason_codes": reason_codes,
                         "community_id": get_str(comm, "community_id") if comm is not None else None,
                         "in_degree": in_degree_value,
@@ -793,8 +839,11 @@ def account_profile(account_id: str, session: Session = SessionDep, dataset: str
         except Exception as exc:
             logger.error(f"Failed to load account from graph files: {exc}")
             import traceback
+
             traceback.print_exc()
-            raise HTTPException(status_code=500, detail=f"Failed to load account: {str(exc)}")
+            raise HTTPException(
+                status_code=500, detail=f"Failed to load account: {str(exc)}"
+            ) from exc
 
     if not rows:
         raise HTTPException(status_code=404, detail="account not found")
@@ -850,8 +899,8 @@ def list_fraud_rings(
 def account_graph(account_id: str, dataset: str = "paysim", hops: int = 2) -> dict:
     """Get graph data for account visualization - optimized for large datasets."""
     try:
-        import pandas as pd
         import networkx as nx
+        import pandas as pd
 
         base = get_settings().data_dir / "interim" / dataset
         tx_path = base / "transactions.parquet"
@@ -876,20 +925,24 @@ def account_graph(account_id: str, dataset: str = "paysim", hops: int = 2) -> di
             if pd.isna(src) or pd.isna(dst):
                 continue
             src, dst = str(src), str(dst)
-            graph.add_edge(src, dst, **{
-                "transaction_id": str(row.transaction_id),
-                "amount": float(row.amount),
-                "tx_type": str(row.tx_type),
-            })
+            graph.add_edge(
+                src,
+                dst,
+                **{
+                    "transaction_id": str(row.transaction_id),
+                    "amount": float(row.amount),
+                    "tx_type": str(row.tx_type),
+                },
+            )
 
         # For hops=1, stop here - no expansion needed
         if hops == 1:
             pass
         else:
-                        # Expand to neighbors - bounded to keep the response small.
+            # Expand to neighbors - bounded to keep the response small.
             current_neighbors = set(graph.nodes()) - {account_id}
             max_additional_neighbors = 50
-            for hop in range(1, hops):
+            for _ in range(1, hops):
                 if len(current_neighbors) == 0 or max_additional_neighbors <= 0:
                     break
                 neighbor_accounts = list(current_neighbors)[:20]
@@ -897,10 +950,13 @@ def account_graph(account_id: str, dataset: str = "paysim", hops: int = 2) -> di
                 tx_neighbors = tx[
                     source_text.isin(neighbor_accounts) | dest_text.isin(neighbor_accounts)
                 ].head(5000)
-                
+
                 added_this_hop = 0
                 for row in tx_neighbors.itertuples(index=False):
-                    src, dst = getattr(row, "source_account", None), getattr(row, "dest_account", None)
+                    src, dst = (
+                        getattr(row, "source_account", None),
+                        getattr(row, "dest_account", None),
+                    )
                     if pd.isna(src) or pd.isna(dst):
                         continue
                     src, dst = str(src), str(dst)
@@ -908,14 +964,18 @@ def account_graph(account_id: str, dataset: str = "paysim", hops: int = 2) -> di
                         added_this_hop += 1
                     if dst not in graph.nodes():
                         added_this_hop += 1
-                    graph.add_edge(src, dst, **{
-                        "transaction_id": str(row.transaction_id),
-                        "amount": float(row.amount),
-                        "tx_type": str(row.tx_type),
-                    })
+                    graph.add_edge(
+                        src,
+                        dst,
+                        **{
+                            "transaction_id": str(row.transaction_id),
+                            "amount": float(row.amount),
+                            "tx_type": str(row.tx_type),
+                        },
+                    )
                     if added_this_hop >= max_additional_neighbors:
                         break
-                
+
                 max_additional_neighbors -= added_this_hop
                 current_neighbors = set(graph.nodes()) - {account_id} - neighbor_set
                 if not current_neighbors:
@@ -946,33 +1006,43 @@ def account_graph(account_id: str, dataset: str = "paysim", hops: int = 2) -> di
                 risk_df = pd.read_parquet(risk_path, columns=["account_id", "account_risk"])
                 risk_df = risk_df[risk_df["account_id"].astype(str).isin(needed_accounts)]
                 for acc_id, risk_value in zip(
-                    risk_df["account_id"].astype(str), risk_df["account_risk"].astype(float)
+                    risk_df["account_id"].astype(str),
+                    risk_df["account_risk"].astype(float),
+                    strict=True,
                 ):
                     account_risk[acc_id] = {
                         "risk": float(risk_value),
-                        "risk_category": "HIGH" if risk_value >= 0.8 else "MEDIUM" if risk_value >= 0.5 else "LOW",
+                        "risk_category": "HIGH"
+                        if risk_value >= 0.8
+                        else "MEDIUM"
+                        if risk_value >= 0.5
+                        else "LOW",
                     }
 
         # Convert to visualization format
         nodes_data = []
         for node in graph.nodes():
             risk_info = account_risk.get(node, {"risk": 0.0, "risk_category": "LOW"})
-            nodes_data.append({
-                "id": node,
-                "label": node,
-                "risk": risk_info["risk"],
-                "risk_category": risk_info["risk_category"],
-                "is_central": node == account_id,
-            })
+            nodes_data.append(
+                {
+                    "id": node,
+                    "label": node,
+                    "risk": risk_info["risk"],
+                    "risk_category": risk_info["risk_category"],
+                    "is_central": node == account_id,
+                }
+            )
 
         edges_data = []
         for src, dst, data in graph.edges(data=True):
-            edges_data.append({
-                "from": src,
-                "to": dst,
-                "amount": data.get("amount", 0),
-                "tx_type": data.get("tx_type", "TRANSFER"),
-            })
+            edges_data.append(
+                {
+                    "from": src,
+                    "to": dst,
+                    "amount": data.get("amount", 0),
+                    "tx_type": data.get("tx_type", "TRANSFER"),
+                }
+            )
 
         return {
             "nodes": nodes_data,

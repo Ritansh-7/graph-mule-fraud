@@ -116,7 +116,9 @@ def main() -> None:
         )
 
         # Hybrid fusion: ML transaction model + graph risk (see configs/application/default.yaml).
-        model_path = settings.artifact_dir / "models" / args.dataset / f"{args.dataset}_random_forest.joblib"
+        model_path = (
+            settings.artifact_dir / "models" / args.dataset / f"{args.dataset}_random_forest.joblib"
+        )
         if args.dataset == "paysim" and model_path.exists():
             import joblib
 
@@ -142,10 +144,15 @@ def main() -> None:
                 zip(
                     community_scores_frame["community_id"].astype(str),
                     community_scores_frame["risk_score"].astype(float),
+                    strict=True,
                 )
             )
             account_communities = dict(
-                zip(assignments["account_id"].astype(str), assignments["community_id"].astype(str))
+                zip(
+                    assignments["account_id"].astype(str),
+                    assignments["community_id"].astype(str),
+                    strict=True,
+                )
             )
             candidate_scores = fuse_hybrid_account_risk(
                 candidate_scores,

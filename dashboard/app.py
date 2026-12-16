@@ -33,6 +33,7 @@ def load_transactions(dataset: str) -> pd.DataFrame:
     # Exclude heavy columns that cause memory issues
     exclude = {"attributes", "label_mule", "fraud_ring_id", "entity_role", "scenario_id"}
     import pyarrow.parquet as pq
+
     table = pq.read_table(path)
     cols = [c for c in table.column_names if c not in exclude]
     return pd.read_parquet(path, columns=cols)
@@ -119,9 +120,7 @@ with tabs[1]:
                 .str.contains(query, case=False, regex=False)
             )
             view = view[mask]
-        st.dataframe(
-            view.drop(columns=["attributes"], errors="ignore").head(500), width="stretch"
-        )
+        st.dataframe(view.drop(columns=["attributes"], errors="ignore").head(500), width="stretch")
         st.subheader("Scored transactions from the API")
         try:
             import httpx

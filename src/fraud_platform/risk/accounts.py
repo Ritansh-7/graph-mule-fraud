@@ -136,15 +136,23 @@ def fuse_hybrid_account_risk(
     graph_risk = np.maximum(fused["account_risk"].astype(float), community_values)
     fused["ml_probability"] = ml_values
     fused["graph_risk"] = graph_risk
-    fused["account_risk"] = (
-        (1.0 - graph_weight) * ml_values + graph_weight * graph_risk
-    ).clip(0.0, 1.0)
+    fused["account_risk"] = ((1.0 - graph_weight) * ml_values + graph_weight * graph_risk).clip(
+        0.0, 1.0
+    )
     fused["reason_codes"] = [
-        list(dict.fromkeys([
-            *list(codes),
-            *(["ELEVATED_TRANSACTION_MODEL_SCORE"] if float(prob) >= review_threshold else []),
-        ]))
-        for codes, prob in zip(fused["reason_codes"], ml_values)
+        list(
+            dict.fromkeys(
+                [
+                    *list(codes),
+                    *(
+                        ["ELEVATED_TRANSACTION_MODEL_SCORE"]
+                        if float(prob) >= review_threshold
+                        else []
+                    ),
+                ]
+            )
+        )
+        for codes, prob in zip(fused["reason_codes"], ml_values, strict=True)
     ]
     return fused
 

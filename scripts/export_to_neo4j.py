@@ -21,15 +21,11 @@ def main() -> None:
     parser = argparse.ArgumentParser(
         description="Export canonical graph data to Neo4j for Bloom visualization"
     )
-    parser.add_argument(
-        "--dataset", choices=["paysim", "synthetic", "ieee-cis"], required=True
-    )
+    parser.add_argument("--dataset", choices=["paysim", "synthetic", "ieee-cis"], required=True)
     parser.add_argument(
         "--cutoff", type=float, default=None, help="Snapshot cutoff for temporal graphs"
     )
-    parser.add_argument(
-        "--clear", action="store_true", help="Clear Neo4j database before export"
-    )
+    parser.add_argument("--clear", action="store_true", help="Clear Neo4j database before export")
     parser.add_argument(
         "--heterogeneous",
         action="store_true",
