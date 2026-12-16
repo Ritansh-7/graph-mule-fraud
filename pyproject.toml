@@ -93,3 +93,6 @@ exclude = ["notebooks", ".venv", "dashboard-react"]
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM"]
 ignore = ["E501"]
+
+[tool.ruff.lint.per-file-ignores]
+"notebooks/**/*.ipynb" = ["E402", "F401", "I001", "F541"]
